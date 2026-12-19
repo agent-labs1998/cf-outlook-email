@@ -1061,6 +1061,7 @@ async function deleteAccount(id) {
 async function renderEmails(el) {
   el.innerHTML = '<div class="loading"><div class="spinner"></div>' + t('加载中...') + '</div>';
   await loadAccounts();
+  await loadGroups();
 
   if (state.accounts.length === 0) {
     el.innerHTML = `<div class="empty-state">${t('暂无邮箱账号，请先添加账号')}</div>`;
@@ -1075,12 +1076,16 @@ async function renderEmails(el) {
   el.innerHTML = `
     <div class="email-layout">
       <div class="email-toolbar">
+        <select class="form-select" style="width:auto;min-width:120px" id="emailGroupFilter" onchange="onEmailGroupFilterChange()">
+          <option value="">${t('全部分组')}</option>
+          ${(state.groups || []).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}
+        </select>
         <div class="combo" id="emailAccountCombo" style="min-width:280px">
           <input class="search-input" id="emailAccountInput" style="width:100%;padding-right:32px" placeholder="${t('点击选择 / 输入关键字筛选账号')}" autocomplete="off"
             onfocus="openAccountCombo(this)" onclick="clickAccountCombo(this)" oninput="filterAccountCombo(this.value)" onkeydown="accountComboKeydown(event)">
           <button class="combo-arrow" type="button" title="${t('展开账号列表')}" onclick="toggleAccountCombo()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></button>
           <div class="combo-list" id="accountComboList" style="display:none">
-            ${activeAccounts.map(a => `<div class="combo-item" data-id="${a.id}" data-email="${esc(a.email.toLowerCase())}" onclick="pickAccountComboEl(this)">${esc(a.email)}</div>`).join('')}
+            ${activeAccounts.map(a => `<div class="combo-item" data-id="${a.id}" data-email="${esc(a.email.toLowerCase())}" data-group="${a.group_id ?? ''}" onclick="pickAccountComboEl(this)">${esc(a.email)}</div>`).join('')}
             <div class="combo-empty" style="display:none">${t('无匹配账号')}</div>
           </div>
         </div>
@@ -1122,6 +1127,7 @@ async function renderEmails(el) {
 
 // ---- Searchable account combobox: a select and a type-to-filter input in one.
 // Focus/arrow shows the full list (select-like); typing narrows it (100+ accounts).
+let _comboExactTimer = null;
 function openAccountCombo(input) {
   input.select();
   filterAccountCombo('');
@@ -1148,15 +1154,48 @@ function filterAccountCombo(keyword) {
   const list = document.getElementById('accountComboList');
   if (!list) return;
   const kw = (keyword || '').trim().toLowerCase();
+  // Group filter narrows the candidate list before keyword matching
+  const groupId = document.getElementById('emailGroupFilter')?.value || '';
   let visible = 0;
+  let exact = null;
   list.querySelectorAll('.combo-item').forEach(it => {
-    const hit = !kw || it.dataset.email.includes(kw);
+    const hit = (!kw || it.dataset.email.includes(kw)) && (!groupId || String(it.dataset.group) === groupId);
     it.style.display = hit ? '' : 'none';
-    if (hit) visible++;
+    if (hit) {
+      visible++;
+      if (kw && it.dataset.email === kw) exact = it;
+    }
   });
   const empty = list.querySelector('.combo-empty');
   if (empty) empty.style.display = visible ? 'none' : '';
   list.style.display = '';
+  // Exact-match auto-select: typing a full address picks it after a short
+  // debounce so a fast typist can paste-and-go (ported from local fork)
+  clearTimeout(_comboExactTimer);
+  if (exact) {
+    _comboExactTimer = setTimeout(() => {
+      if (list.style.display === 'none') return;
+      pickAccountComboEl(exact);
+    }, 400);
+  }
+}
+
+// Group filter changed: reset the selection and re-apply the combobox filter
+function onEmailGroupFilterChange() {
+  const input = document.getElementById('emailAccountInput');
+  if (input) input.value = '';
+  state.selectedAccount = null;
+  state.emailList = [];
+  state.selectedEmail = null;
+  state.selectedEmailIds.clear();
+  updateEmailBatchActions();
+  const pane = document.getElementById('emailListPane');
+  if (pane) pane.innerHTML = `<div class="empty-state">${t('请选择一个邮箱账号')}</div>`;
+  const detail = document.getElementById('emailDetailPane');
+  if (detail) detail.innerHTML = `<div class="empty-state">${t('选择一封邮件查看详情')}</div>`;
+  const tagBox = document.getElementById('emailAccountTags');
+  if (tagBox) tagBox.innerHTML = '';
+  filterAccountCombo('');
 }
 
 function pickAccountComboEl(el) {

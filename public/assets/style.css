@@ -637,32 +637,3 @@ tr:hover td { background: var(--bg-hover); }
   .search-input:focus { animation: none; }
 }
 
-/* Email account autocomplete dropdown */
-.email-account-dropdown {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  max-height: 300px;
-  overflow-y: auto;
-  background: var(--bg-card, #fff);
-  border: 1px solid var(--border, #ddd);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.12);
-  z-index: 100;
-  margin-top: 2px;
-}
-.email-account-option {
-  padding: 8px 12px;
-  cursor: pointer;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.email-account-option:hover,
-.email-account-option.active {
-  background: var(--bg-hover, #f0f4ff);
-  color: var(--primary, #4f6ef7);
-}
-}
