@@ -838,6 +838,7 @@ async function deleteAccount(id) {
 async function renderEmails(el, actions) {
   el.innerHTML = '<div class="loading"><div class="spinner"></div>加载中...</div>';
   await loadAccounts();
+  await loadGroups();
 
   if (state.accounts.length === 0) {
     el.innerHTML = '<div class="empty-state">暂无邮箱账号，请先添加账号</div>';
@@ -845,18 +846,28 @@ async function renderEmails(el, actions) {
   }
 
   const activeAccounts = state.accounts.filter(a => a.status !== 'disabled');
+  const groupOptions = (state.groups || []).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+
   el.innerHTML = `
     <div class="email-layout">
       <div class="email-toolbar">
-        <select class="form-select" style="width:auto;min-width:240px" id="emailAccountSelect" onchange="loadEmailList(this.value)">
-          <option value="">-- 选择账号 --</option>
-          ${activeAccounts.map(a => `<option value="${a.id}">${esc(a.email)}</option>`).join('')}
+        <select class="form-select" style="width:auto;min-width:120px" id="emailGroupFilter" onchange="onEmailGroupFilterChange()">
+          <option value="">全部分组</option>
+          ${groupOptions}
         </select>
+        <div class="email-account-combo" style="position:relative;display:inline-block">
+          <input type="text" class="form-input" id="emailAccountInput" placeholder="输入或粘贴邮箱地址..."
+                 style="width:260px;font-size:13px;padding:6px 10px"
+                 oninput="onAccountInputChange()" onkeydown="onAccountInputKey(event)"
+                 onfocus="onAccountInputChange()" autocomplete="off">
+          <div id="emailAccountDropdown" class="email-account-dropdown" style="display:none"></div>
+          <input type="hidden" id="emailAccountId" value="">
+        </div>
         <select class="form-select" style="width:auto;min-width:100px" id="emailFolder" onchange="onFolderChange()">
+          <option value="all">全部（收件箱+垃圾箱）</option>
           <option value="inbox">收件箱</option>
           <option value="junkemail">垃圾箱</option>
           <option value="deleteditems">已删除</option>
-          <option value="all">全部（收件箱+垃圾箱）</option>
         </select>
         <button class="btn" onclick="copySelectedEmail(this)" title="复制当前邮箱地址">复制邮箱</button>
         <button class="btn" onclick="refreshEmails()">刷新</button>
@@ -868,7 +879,7 @@ async function renderEmails(el, actions) {
       <div id="emailAccountTags" style="padding:0 2px 8px"></div>
       <div class="email-panes">
         <div class="email-list-pane" id="emailListPane">
-          <div class="empty-state">请选择一个邮箱账号</div>
+          <div class="empty-state">请搜索或选择一个邮箱账号</div>
         </div>
         <div class="email-detail-pane" id="emailDetailPane">
           <div class="empty-state">选择一封邮件查看详情</div>
@@ -876,13 +887,122 @@ async function renderEmails(el, actions) {
       </div>
     </div>
   `;
+
+  // Build account index for autocomplete
+  state._emailAccounts = activeAccounts;
+  state._filteredAccounts = activeAccounts;
+
   if (state.pendingEmailAccount) {
-    const sel = document.getElementById('emailAccountSelect');
-    if (sel) {
-      sel.value = state.pendingEmailAccount;
-      loadEmailList(state.pendingEmailAccount);
-    }
+    selectAccountById(state.pendingEmailAccount);
     state.pendingEmailAccount = null;
+  }
+
+  // Close dropdown on outside click
+  document.addEventListener('click', (e) => {
+    const dd = document.getElementById('emailAccountDropdown');
+    const inp = document.getElementById('emailAccountInput');
+    if (dd && !dd.contains(e.target) && e.target !== inp) dd.style.display = 'none';
+  });
+}
+
+// Get filtered accounts based on selected group
+function getFilteredAccounts() {
+  const groupId = document.getElementById('emailGroupFilter')?.value;
+  let list = state._emailAccounts || [];
+  if (groupId) list = list.filter(a => String(a.group_id) === groupId);
+  return list;
+}
+
+// Group filter changed
+function onEmailGroupFilterChange() {
+  state._filteredAccounts = getFilteredAccounts();
+  // Clear current selection
+  document.getElementById('emailAccountId').value = '';
+  document.getElementById('emailAccountInput').value = '';
+  document.getElementById('emailListPane').innerHTML = '<div class="empty-state">请搜索或选择一个邮箱账号</div>';
+  document.getElementById('emailDetailPane').innerHTML = '<div class="empty-state">选择一封邮件查看详情</div>';
+  state.emailList = [];
+  state.selectedAccount = null;
+}
+
+// Account input autocomplete
+let _accountMatchTimer = null;
+
+function onAccountInputChange() {
+  const inp = document.getElementById('emailAccountInput');
+  const dd = document.getElementById('emailAccountDropdown');
+  if (!inp || !dd) return;
+  const val = inp.value.trim().toLowerCase();
+  const list = state._filteredAccounts || [];
+  const matches = val
+    ? list.filter(a => a.email.toLowerCase().includes(val)).slice(0, 20)
+    : list.slice(0, 20);
+
+  if (!matches.length) {
+    dd.style.display = 'none';
+    // No match found — don't auto-select
+    return;
+  }
+  dd.innerHTML = matches.map(a =>
+    `<div class="email-account-option" data-id="${a.id}" data-email="${esc(a.email)}" onclick="selectAccountOption(this)">${esc(a.email)}</div>`
+  ).join('');
+  dd.style.display = 'block';
+
+  // Auto-select exact match (after short debounce to allow typing)
+  clearTimeout(_accountMatchTimer);
+  const exact = list.find(a => a.email.toLowerCase() === val);
+  if (exact) {
+    _accountMatchTimer = setTimeout(() => {
+      inp.value = exact.email;
+      document.getElementById('emailAccountId').value = exact.id;
+      dd.style.display = 'none';
+      loadEmailList(exact.id);
+    }, 400);
+  }
+}
+
+function onAccountInputKey(e) {
+  const dd = document.getElementById('emailAccountDropdown');
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    dd.style.display = 'none';
+    matchAccountFromInput();
+  } else if (e.key === 'Escape') {
+    dd.style.display = 'none';
+  }
+}
+
+function selectAccountOption(el) {
+  const id = el.dataset.id;
+  const email = el.dataset.email;
+  document.getElementById('emailAccountInput').value = email;
+  document.getElementById('emailAccountId').value = id;
+  document.getElementById('emailAccountDropdown').style.display = 'none';
+  loadEmailList(id);
+}
+
+function selectAccountById(id) {
+  const acc = (state._emailAccounts || []).find(a => String(a.id) === String(id));
+  if (!acc) return;
+  document.getElementById('emailAccountInput').value = acc.email;
+  document.getElementById('emailAccountId').value = acc.id;
+  loadEmailList(acc.id);
+}
+
+// Match account from typed/pasted text (exact or partial match)
+function matchAccountFromInput() {
+  const inp = document.getElementById('emailAccountInput');
+  const val = inp.value.trim().toLowerCase();
+  if (!val) return;
+  const list = state._filteredAccounts || [];
+  // Exact match first
+  let match = list.find(a => a.email.toLowerCase() === val);
+  // Partial match
+  if (!match) match = list.find(a => a.email.toLowerCase().includes(val));
+  if (match) {
+    inp.value = match.email;
+    document.getElementById('emailAccountId').value = match.id;
+    loadEmailList(match.id);
   }
 }
 
@@ -1010,16 +1130,19 @@ async function loadMoreEmails() {
 }
 
 function refreshEmails() {
-  if (state.selectedAccount) loadEmailList(state.selectedAccount);
+  const id = document.getElementById('emailAccountId')?.value;
+  if (id) loadEmailList(id);
 }
 
 // Switch mail folder (inbox / junkemail / deleteditems)
 function onFolderChange() {
-  if (state.selectedAccount) loadEmailList(state.selectedAccount);
+  const id = document.getElementById('emailAccountId')?.value;
+  if (id) loadEmailList(id);
 }
 
 function searchEmails() {
-  if (state.selectedAccount) loadEmailList(state.selectedAccount);
+  const id = document.getElementById('emailAccountId')?.value;
+  if (id) loadEmailList(id);
 }
 
 async function viewEmail(index) {
