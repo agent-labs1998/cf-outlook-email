@@ -78,9 +78,12 @@ export async function fetchEmails(
     return { items: merged };
   }
 
-  let url = `${GRAPH_BASE}/me/mailFolders/${folder}/messages`;
+  // When searching, fetch more results and filter locally (Graph $search is unreliable for some accounts)
+  const fetchTop = keyword ? Math.max(top * 3, 50) : top;
+
+  const url = `${GRAPH_BASE}/me/mailFolders/${folder}/messages`;
   const params = new URLSearchParams({
-    $top: String(top),
+    $top: String(fetchTop),
     $skip: String(skip),
     $orderby: 'receivedDateTime desc',
     $select: 'id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments',
@@ -91,15 +94,10 @@ export async function fetchEmails(
     Prefer: 'outlook.body-content-type="text"',
   };
 
-  if (keyword) {
-    params.set('$search', `"${keyword}"`);
-    headers['ConsistencyLevel'] = 'eventual';
-  }
-
-  url += '?' + params.toString();
+  const fullUrl = url + '?' + params.toString();
 
   try {
-    const res = await fetch(url, { headers });
+    const res = await fetch(fullUrl, { headers });
 
     if (res.status === 429) {
       return { error: { code: 'RATE_LIMITED', message: 'Graph API rate limited, please retry later' } };
@@ -115,8 +113,24 @@ export async function fetchEmails(
       };
     }
 
-    const data = (await res.json()) as { value: GraphMailMessage[] };
-    return { items: data.value || [] };
+    let items = ((await res.json()) as { value: GraphMailMessage[] }).value || [];
+
+    // Local keyword filter (replaces Graph $search to avoid 400 errors)
+    if (keyword) {
+      const kw = keyword.toLowerCase();
+      items = items.filter((e) => {
+        const text = [
+          e.subject ?? '',
+          e.bodyPreview ?? '',
+          e.from?.emailAddress?.name ?? '',
+          e.from?.emailAddress?.address ?? '',
+        ].join(' ').toLowerCase();
+        return text.includes(kw);
+      });
+      items = items.slice(0, top);
+    }
+
+    return { items };
   } catch (e) {
     return {
       error: {

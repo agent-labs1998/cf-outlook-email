@@ -40,7 +40,7 @@ emails.get('/', async (c) => {
     return badRequest('该账号已停用');
   }
 
-  const folder = c.req.query('folder') ?? 'inbox';
+  const folder = c.req.query('folder') ?? 'all';
   const top = Math.min(parseInt(c.req.query('top') ?? '20', 10), 50);
   const skip = parseInt(c.req.query('skip') ?? '0', 10);
   const keyword = c.req.query('keyword');

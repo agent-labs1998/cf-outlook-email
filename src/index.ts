@@ -25,7 +25,7 @@ app.onError((err, c) => {
   if (/no such table|D1_ERROR|no such column|not authorized/i.test(msg)) {
     return fail(
       'DB_NOT_READY',
-      '数据库未就绪：远程库可能没迁移。请运行 wrangler d1 migrations apply outlook-email-db --remote',
+      `数据库未就绪: ${msg}`,
       500
     );
   }
