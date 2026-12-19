@@ -13,6 +13,9 @@ __pycache__/
 .env.*
 .env.local
 *.log
+tail_output.txt
+backup/
+.playwright-cli/
 .DS_Store
 Thumbs.db
 *.swp
@@ -20,3 +23,4 @@ Thumbs.db
 *~
 .idea/
 .vscode/
+DEPLOY.md

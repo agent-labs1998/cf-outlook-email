@@ -1,0 +1,29 @@
+{
+  "description": "验证邮件匹配规则。subject + bodyPreview 转小写后匹配，新增语种只需加一行，无需改代码。",
+  "patterns": [
+    { "lang": "en", "re": "verif(y|ication)\\s*code" },
+    { "lang": "en", "re": "verify your (email|account)" },
+    { "lang": "en", "re": "confirm your (email|account)" },
+    { "lang": "en", "re": "temporary.*code" },
+    { "lang": "en", "re": "security code" },
+    { "lang": "zh", "re": "验证码" },
+    { "lang": "de", "re": "bestätigungscode|verifizierungscode" },
+    { "lang": "fr", "re": "code de v[ée]rification|code de confirmation|code.*temporaire" },
+    { "lang": "es", "re": "c[óo]digo de verificaci[óo]n|c[óo]digo de confirmaci[óo]n" },
+    { "lang": "it", "re": "codice di verifica|codice di conferm|codice.*temporaneo" },
+    { "lang": "pt", "re": "c[óo]digo de verifica[çc][ãa]o|c[óo]digo de confirma[çc][ãa]o" },
+    { "lang": "ru", "re": "код подтвержден|подтвердите" },
+    { "lang": "ja", "re": "認証コード|確認コード" },
+    { "lang": "ko", "re": "인증 코드|확인 코드" },
+    { "lang": "ar", "re": "رمز التحقق|كود التأكيد" },
+    { "lang": "tr", "re": "doğrulama kodu|onay kodu" }
+  ],
+  "fallback_rules": [
+    {
+      "name": "6-digit-code",
+      "desc": "正文含6位数字 + subject/body含任意验证词根",
+      "re_body": "\\b\\d{6}\\b",
+      "re_subject": "verif|veri[cf]|confirm|codice|código|code|bestätig|確認|验证|인증"
+    }
+  ]
+}

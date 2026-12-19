@@ -2,6 +2,8 @@
 
 用 API Key 免登录拉取指定邮箱的邮件，适合脚本自动获取验证码、集成到其他系统。
 
+> 文档入口见：[`INDEX.md`](./INDEX.md)。批量扫描脚本见：[`../tools/scan/README.md`](../tools/scan/README.md)。当前实例运维见：[`OPERATIONS.md`](./OPERATIONS.md)。
+
 ## 1. 启用 / 获取 API Key
 
 登录后台 → **系统设置** → **对外 API** → 点「生成 API Key」。
@@ -109,7 +111,209 @@ for mail in data["data"]["items"]:
 | 502 | `TOKEN_FAILED` | 该账号 Token 失效，需在后台「重新授权」 |
 | 502 | `GRAPH_ERROR` | 调用 Microsoft Graph 失败 |
 
-## 6. 安全建议
+## 6. 批量扫描验证（scan-verify）
+
+扫描指定分组（或全部账号）的收件箱，检测是否收到某服务的验证邮件，匹配的账号自动移入目标分组。
+
+```
+POST /api/external/scan-verify
+```
+
+**鉴权**：同上（`X-API-Key` 或 `?key=`）。
+
+**请求体（JSON）**：
+
+| 参数 | 必填 | 说明 |
+|------|:----:|------|
+| `keyword` | ✅ | 服务关键词，如 `"openai"`、`"google"`、`"microsoft"` |
+| `target_group_id` | 见说明 | 目标分组 ID（dry_run=false 时必填） |
+| `dry_run` | ❌ | `true` = 仅扫描不移动，`false`（默认）= 匹配后自动移入目标分组 |
+| `source_group_id` | ❌ | 只扫描该分组下的账号；不填则扫描全部 |
+| `offset` | ❌ | 分页偏移，默认 0 |
+| `limit` | ❌ | 每批数量，默认 10，最大 15（防止微软限流，见下方说明） |
+| `patterns` | ❌ | 自定义验证规则数组（正则字符串），不传则使用内置默认规则 |
+
+**调用示例**：
+
+```bash
+# 预览模式（dry_run=true），查看哪些账号绑定了 OpenAI
+curl -X POST "https://你的域名/api/external/scan-verify" \
+  -H "X-API-Key: 你的Key" \
+  -H "Content-Type: application/json" \
+  -d '{"keyword":"openai","dry_run":true}'
+
+# 扫描默认分组，匹配的移入分组 ID=2（OpenAI 分组）
+curl -X POST "https://你的域名/api/external/scan-verify" \
+  -H "X-API-Key: 你的Key" \
+  -H "Content-Type: application/json" \
+  -d '{"keyword":"openai","target_group_id":2,"source_group_id":1}'
+
+# 分页扫描（offset=20, limit=10），配合脚本逐批处理
+curl -X POST "https://你的域名/api/external/scan-verify" \
+  -H "X-API-Key: 你的Key" \
+  -H "Content-Type: application/json" \
+  -d '{"keyword":"openai","target_group_id":2,"offset":20,"limit":10}'
+```
+
+**返回示例**：
+
+```json
+{
+  "success": true,
+  "data": {
+    "keyword": "openai",
+    "dry_run": false,
+    "total": 52,
+    "offset": 0,
+    "limit": 10,
+    "has_more": true,
+    "next_offset": 10,
+    "scanned": 10,
+    "matched": 5,
+    "moved": 5,
+    "failed": 0,
+    "rate_limited": 0,
+    "delay_ms": 2000,
+    "items": [
+      {
+        "email": "abc@outlook.com",
+        "matched": true,
+        "subject": "Verify your email address",
+        "receivedAt": "2026-06-20T12:00:00Z",
+        "moved": true
+      },
+      {
+        "email": "xyz@outlook.com",
+        "matched": false,
+        "moved": false
+      }
+    ]
+  }
+}
+```
+
+**匹配规则**：
+
+- 邮件主题或正文预览同时满足以下两个条件即判定为「已绑定」：
+  1. 包含 `keyword` 关键词（不区分大小写）
+  2. 包含验证码相关关键词（支持中/英/德/法/西）：`verification code`、`verify your email`、`验证码`、`Bestätigungscode`、`código de verificación` 等
+- 扫描范围：每个账号最近 10 封聚合邮件（收件箱 + 垃圾箱，按时间合并排序）
+- 扫描不会修改账号的 `status` 字段，Token 失败只在该条记录返回 `error`
+
+**限流保护机制**：
+
+为避免触发微软反滥用系统导致封号，scan-verify 内置以下保护：
+
+| 保护措施 | 设置 | 说明 |
+|---------|------|------|
+| 账号间延迟 | 2 秒 | 每个账号处理完后等待 2 秒再处理下一个 |
+| 批次上限 | 15 个/次 | 单次调用最多扫描 15 个账号（原 50 已降低） |
+| Token 每次刷新 | — | 不缓存 access_token，但扫描量已大幅降低 |
+
+建议调用方配合分页逐批扫描，每批 10 个账号。若遇到 `rate_limited > 0`，应主动暂停一段时间后再继续。
+
+**错误码**（新增）：
+
+| HTTP | code | 含义 |
+|:----:|------|------|
+| 400 | `BAD_REQUEST` | 缺少 `keyword` 或 `dry_run=false` 时缺少 `target_group_id` |
+| 404 | `NOT_FOUND` | `target_group_id` 对应的分组不存在 |
+
+## 7. 跨账号邮件搜索（search-mails）
+
+跨所有账号搜索最近邮件，适合查找哪些账号收过某个发件人或关键词邮件，例如 `noreply@mail.cliproxy.net`。
+
+```
+POST /api/external/search-mails
+```
+
+**鉴权**：同上（`X-API-Key` 或 `?key=`）。
+
+**请求体（JSON）**：
+
+| 参数 | 必填 | 说明 |
+|------|:----:|------|
+| `query` | ✅ | 搜索关键词，例如发件人邮箱、主题关键词 |
+| `mode` | ❌ | `any` 默认，匹配发件人/主题/正文预览；`from` 仅匹配发件人；`subject` 仅匹配主题；`body` 模糊匹配主题+正文预览 |
+| `folders` | ❌ | 默认 `['inbox','junkemail','deleteditems']`；可指定其中一个或多个 |
+| `top_per_folder` | ❌ | 每个文件夹每页读取最近多少封，默认 25，最大 50 |
+| `pages_per_folder` | ❌ | 每个文件夹向后翻几页，默认 1，最大 5；用于更深度搜索历史邮件 |
+| `source_group_id` | ❌ | 只搜索某个分组；不填则搜索全部非停用账号 |
+| `offset` | ❌ | 账号分页偏移，默认 0 |
+| `limit` | ❌ | 每批账号数；会根据 `folders × pages_per_folder` 动态降低，避免超过子请求预算 |
+
+**调用示例**：
+
+```bash
+# 按发件人搜索
+curl -X POST "https://你的域名/api/external/search-mails" \
+  -H "X-API-Key: 你的Key" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"noreply@mail.cliproxy.net","mode":"from","folders":["inbox","junkemail","deleteditems"],"top_per_folder":50,"pages_per_folder":4,"limit":2}'
+
+# 按内容模糊搜索（不区分大小写，匹配主题 + 正文预览）
+curl -X POST "https://你的域名/api/external/search-mails" \
+  -H "X-API-Key: 你的Key" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"cliproxy","mode":"body","folders":["inbox","junkemail","deleteditems"],"top_per_folder":50,"pages_per_folder":4,"limit":2}'
+```
+
+**返回示例**：
+
+```json
+{
+  "success": true,
+  "data": {
+    "query": "noreply@mail.cliproxy.net",
+    "mode": "from",
+    "folders": ["inbox", "junkemail", "deleteditems"],
+    "top_per_folder": 50,
+    "pages_per_folder": 4,
+    "per_account_requests": 13,
+    "max_limit": 3,
+    "searched_messages_hint": "最多每账号搜索 600 封邮件",
+    "total": 101,
+    "offset": 0,
+    "limit": 5,
+    "scanned": 5,
+    "matched_accounts": 1,
+    "failed": 0,
+    "rate_limited": 0,
+    "has_more": true,
+    "next_offset": 5,
+    "delay_ms": 2000,
+    "items": [
+      {
+        "email": "abc@outlook.com",
+        "matched": true,
+        "matches": [
+          {
+            "folder": "junkemail",
+            "id": "AAQ...",
+            "subject": "Your verification code",
+            "from": { "name": "Cliproxy", "address": "noreply@mail.cliproxy.net" },
+            "receivedDateTime": "2026-07-07T08:00:00Z",
+            "bodyPreview": "...",
+            "isRead": false,
+            "hasAttachments": false
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+**行为与限制**：
+
+- 只读搜索，不移动分组、不删除邮件、不把失败账号标记为 `error`。
+- 每个账号会先刷新 access token；如 Microsoft 返回 rotated refresh token，会保存新 token。
+- 每账号成本约为 `1 次 token 请求 + 文件夹数 × pages_per_folder 次列表请求`，所以系统会动态降低每批账号数。
+- `mode=from` 只匹配发件人名称/地址；`mode=body` 只匹配主题和正文预览，适合搜索 `cliproxy` 这类内容关键词。
+- 如果返回 `rate_limited > 0` 或某些账号有 `error`，建议暂停后从 `next_offset` 继续。
+- 该接口搜索最近邮件，不是全量历史归档；如果要查更深历史，可提高 `top_per_folder` 并降低 `limit` 分批搜索。
+
+## 8. 安全建议
 
 - Key 等同于这些邮箱的读取权限，**不要写进前端代码或公开仓库**；优先用 `X-API-Key` 请求头而非 URL 参数（URL 会进日志/历史记录）。
 - 怀疑泄露时，到系统设置点「重新生成」即可让旧 Key 立即作废。
