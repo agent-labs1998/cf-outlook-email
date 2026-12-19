@@ -1199,6 +1199,7 @@ function onEmailGroupFilterChange() {
 }
 
 function pickAccountComboEl(el) {
+  clearTimeout(_comboExactTimer);
   const input = document.getElementById('emailAccountInput');
   const list = document.getElementById('accountComboList');
   if (input) input.value = el.textContent.trim();
@@ -1211,8 +1212,13 @@ function accountComboKeydown(e) {
   if (!list) return;
   if (e.key === 'Escape') { list.style.display = 'none'; return; }
   if (e.key === 'Enter') {
-    const first = [...list.querySelectorAll('.combo-item')].find(it => it.style.display !== 'none');
-    if (first) pickAccountComboEl(first);
+    // Prefer an exact match over the first visible item — same semantics as
+    // the 400ms auto-select (ported from local fork); falls back to first visible
+    const kw = document.getElementById('emailAccountInput')?.value.trim().toLowerCase();
+    const groupId = document.getElementById('emailGroupFilter')?.value || '';
+    const visible = [...list.querySelectorAll('.combo-item')].filter(it => it.style.display !== 'none');
+    const exact = kw && visible.find(it => it.dataset.email === kw && (!groupId || String(it.dataset.group) === groupId));
+    if (exact || visible[0]) pickAccountComboEl(exact || visible[0]);
   }
 }
 
