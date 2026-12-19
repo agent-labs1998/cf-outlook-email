@@ -26,12 +26,25 @@
   nav a { color:var(--accent); text-decoration:none; display:inline-block; margin:3px 14px 3px 0; }
   .note { background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 14px; font-size:13.5px; margin:12px 0; }
   .note.warn { background:#fef2f2; border-color:#fca5a5; }
+  .hdr { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .copy-btn { flex-shrink:0; margin-top:6px; display:inline-flex; align-items:center; gap:6px; background:#fff; color:var(--accent); border:1px solid var(--border); border-radius:8px; padding:8px 14px; font-size:13.5px; font-weight:600; cursor:pointer; transition:background .15s; }
+  .copy-btn:hover { background:#eff6ff; }
+  .copy-btn.copied { color:#15803d; border-color:#86efac; background:#f0fdf4; }
+  @media (max-width:600px) { .hdr { flex-direction:column; } .copy-btn { align-self:flex-start; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>对外 API 文档</h1>
-  <div class="sub">本实例的开放接口：用 API Key 免登录获取邮箱列表、分组和邮件内容。适合脚本自动取验证码、Agent 自动化集成。</div>
+  <div class="hdr">
+    <div>
+      <h1>对外 API 文档</h1>
+      <div class="sub">本实例的开放接口：用 API Key 免登录获取邮箱列表、分组和邮件内容。适合脚本自动取验证码、Agent 自动化集成。</div>
+    </div>
+    <button class="copy-btn" id="copyMd" type="button" onclick="copyMarkdown(this)">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+      复制 Markdown
+    </button>
+  </div>
 
   <nav>
     <a href="#auth">鉴权</a>
@@ -177,5 +190,242 @@ for mail in resp.json()["data"]["items"]:
   </table>
   <div class="note">失败响应统一格式：<code>{"success":false,"error":{"code":"...","message":"..."}}</code></div>
 </div>
+
+<script type="text/markdown" id="md-source">
+# Outlook Email 对外 API 文档
+
+本实例的开放接口：用 API Key 免登录获取邮箱列表、分组和邮件内容。适合脚本自动取验证码、Agent 自动化集成。
+
+> 本文档为 Markdown 版本，可直接发给 AI Agent 作为接口说明。
+
+## 鉴权
+
+所有接口需要在请求头或查询参数中携带 API Key（联系管理员获取，二选一）：
+
+```
+-H "X-API-Key: 你的Key"        # 推荐，Key 不进 URL 和日志
+?key=你的Key                    # 查询参数方式
+```
+
+> Key 由管理员在后台「系统设置 → 对外 API」生成。重新生成后旧 Key 立即失效。
+
+## 获取分组列表
+
+```
+GET /api/external/groups
+```
+
+获取全部分组及各自的邮箱数量。自动化场景先在这里按分组名拿 `id`，再用它过滤邮箱列表。无参数。
+
+```
+curl "https://outlook-email.tempmail16.workers.dev/api/external/groups" -H "X-API-Key: 你的Key"
+```
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "total": 9,
+    "items": [
+      { "id": 1, "name": "默认分组", "description": "默认邮箱分组", "color": "#2563eb", "account_count": 10 },
+      { "id": 2, "name": "OpenAI",  "description": "已经注册的邮箱",  "color": "#eb247a", "account_count": 3 }
+    ]
+  }
+}
+```
+
+## 获取邮箱列表
+
+```
+GET /api/external/accounts
+```
+
+获取邮箱列表。**不带任何参数时返回全部邮箱**；可用分组、状态、关键词过滤。纯数据库查询，不调用微软接口，无限流风险。
+
+| 参数 | 必填 | 说明 |
+|------|:----:|------|
+| `group_id` | 否 | 只返回该分组下的邮箱，id 从「获取分组列表」拿 |
+| `status` | 否 | `active` / `error` / `disabled` |
+| `keyword` | 否 | 按邮箱地址模糊搜索 |
+| `limit` | 否 | 每页条数，默认 50，最大 200 |
+| `offset` | 否 | 分页偏移，配合 `has_more` 翻页 |
+
+```
+curl "https://outlook-email.tempmail16.workers.dev/api/external/accounts?group_id=1&limit=100" -H "X-API-Key: 你的Key"
+```
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "total": 10,
+    "offset": 0,
+    "limit": 100,
+    "has_more": false,
+    "items": [
+      { "email": "user@example.com", "status": "active", "remark": "", "group_id": 1, "group_name": "默认分组", "created_at": "2026-10-10 07:54:11" }
+    ]
+  }
+}
+```
+
+## 获取邮件列表
+
+```
+GET /api/external/emails
+```
+
+获取指定邮箱的邮件列表。邮箱地址必须来自「获取邮箱列表」返回的结果。
+
+| 参数 | 必填 | 说明 |
+|------|:----:|------|
+| `email` | 是 | 要查询的邮箱地址 |
+| `folder` | 否 | `inbox`（默认）/ `junkemail` / `deleteditems` / `all`（收件箱+垃圾箱合并） |
+| `top` | 否 | 返回条数，默认 10，最大 50 |
+| `keyword` | 否 | 搜索关键词 |
+| `includeBody` | 否 | 传 `1` 时每封邮件额外返回 `body` 字段（完整纯文本正文） |
+
+> `bodyPreview` 是微软 Graph 固定截断到 255 字符的预览，无法配置。需要完整正文请加 `includeBody=1`，建议配合较小的 `top` 使用。
+
+```
+curl "https://outlook-email.tempmail16.workers.dev/api/external/emails?email=user@example.com&folder=all&top=5" -H "X-API-Key: 你的Key"
+```
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "email": "user@example.com",
+    "folder": "all",
+    "count": 2,
+    "items": [
+      {
+        "id": "AAQ...",
+        "subject": "Your verification code is 123456",
+        "from": { "name": "Microsoft", "address": "noreply@example.com" },
+        "receivedDateTime": "2026-06-08T08:00:00Z",
+        "bodyPreview": "Use code 123456 to sign in...",
+        "isRead": false
+      }
+    ]
+  }
+}
+```
+
+典型用法：自动提取验证码（Python）：
+
+```python
+import re, requests
+
+resp = requests.get(
+    "https://outlook-email.tempmail16.workers.dev/api/external/emails",
+    params={"email": "user@example.com", "folder": "all", "top": 5},
+    headers={"X-API-Key": "你的Key"},
+)
+for mail in resp.json()["data"]["items"]:
+    m = re.search(r"\b(\d{6})\b", mail["subject"] + " " + mail["bodyPreview"])
+    if m:
+        print("验证码:", m.group(1))
+        break
+```
+
+## 批量扫描验证
+
+```
+POST /api/external/scan-verify
+```
+
+批量扫描指定分组（或全部账号）的收件箱，检测是否收到某服务的验证邮件，匹配的账号可自动移入目标分组。
+
+| 参数（JSON body） | 必填 | 说明 |
+|------|:----:|------|
+| `keyword` | 是 | 服务关键词，如 `"openai"`、`"google"` |
+| `target_group_id` | 见说明 | 目标分组 ID（`dry_run=false` 时必填） |
+| `dry_run` | 否 | `true` = 仅扫描不移动（默认 false） |
+| `source_group_id` | 否 | 只扫描该分组；不填扫描全部 |
+| `offset` / `limit` | 否 | 分页；每批默认 10，最大 15 |
+| `patterns` | 否 | 自定义验证规则数组（正则字符串） |
+
+```
+curl -X POST "https://outlook-email.tempmail16.workers.dev/api/external/scan-verify" \
+  -H "X-API-Key: 你的Key" -H "Content-Type: application/json" \
+  -d '{"keyword":"openai","dry_run":true}'
+```
+
+**限流保护**：每个账号间强制间隔 2 秒，单次最多 15 个账号。返回 `rate_limited > 0` 时应暂停后再继续。建议配合分页逐批调用。
+
+## 跨账号邮件搜索
+
+```
+POST /api/external/search-mails
+```
+
+跨所有账号搜索最近邮件，适合查找哪些账号收过某个发件人或关键词。
+
+| 参数（JSON body） | 必填 | 说明 |
+|------|:----:|------|
+| `query` | 是 | 搜索关键词，如发件人邮箱、主题词 |
+| `mode` | 否 | `any`（默认）/ `from` / `subject` / `body` |
+| `folders` | 否 | 默认 `["inbox","junkemail","deleteditems"]` |
+| `top_per_folder` | 否 | 每文件夹每页读取数，默认 25，最大 50 |
+| `pages_per_folder` | 否 | 向后翻页数，默认 1，最大 5 |
+| `source_group_id` | 否 | 只搜索某分组 |
+| `offset` / `limit` | 否 | 账号分页；`limit` 会按读取量自动下调 |
+
+```
+curl -X POST "https://outlook-email.tempmail16.workers.dev/api/external/search-mails" \
+  -H "X-API-Key: 你的Key" -H "Content-Type: application/json" \
+  -d '{"query":"noreply@example.com","mode":"from","limit":2}'
+```
+
+## 错误码
+
+| HTTP | code | 含义 |
+|:----:|------|------|
+| 403 | `API_DISABLED` | 对外 API 未启用 |
+| 401 | `UNAUTHORIZED` | Key 缺失或不正确 |
+| 400 | `BAD_REQUEST` | 参数缺失或不合法 |
+| 404 | `NOT_FOUND` | 邮箱不在账号列表里 / 分组不存在 |
+| 400 | `DISABLED` | 该账号已停用 |
+| 502 | `TOKEN_FAILED` | 账号 Token 失效，需管理员重新授权 |
+| 502 | `GRAPH_ERROR` | 调用微软 Graph 失败 |
+
+失败响应统一格式：`{"success":false,"error":{"code":"...","message":"..."}}`
+</script>
+
+<script>
+function copyMarkdown(btn) {
+  const md = document.getElementById('md-source').textContent.trim();
+  const done = () => {
+    const orig = btn.innerHTML;
+    btn.classList.add('copied');
+    btn.textContent = '已复制 ✓';
+    setTimeout(() => { btn.classList.remove('copied'); btn.innerHTML = orig; }, 2000);
+  };
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = md;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      if (document.execCommand('copy')) { done(); return; }
+    } catch (e) { /* fall through */ }
+    document.body.removeChild(ta);
+    window.prompt('复制失败，请手动复制：', md);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(md).then(done, fallback);
+  } else {
+    fallback();
+  }
+}
+</script>
 </body>
 </html>
