@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对外 API 文档 · Outlook Email</title>
+<style>
+  :root { --fg:#1a2233; --muted:#64748b; --border:#e2e8f0; --bg:#f8fafc; --accent:#2563eb; --code-bg:#0f172a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:860px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin-bottom:28px; }
+  h2 { font-size:20px; margin:44px 0 8px; padding-top:18px; border-top:1px solid var(--border); }
+  h3 { font-size:16px; margin:24px 0 6px; }
+  table { border-collapse:collapse; width:100%; margin:10px 0; background:#fff; font-size:14px; }
+  th, td { border:1px solid var(--border); padding:7px 10px; text-align:left; vertical-align:top; }
+  th { background:#f1f5f9; font-weight:600; }
+  code { background:#eef2f7; border-radius:4px; padding:1px 6px; font:13px/1.6 Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); color:#e2e8f0; border-radius:8px; padding:14px 16px; overflow-x:auto; font:13px/1.7 Consolas,Menlo,monospace; }
+  pre code { background:none; padding:0; color:inherit; }
+  .method { display:inline-block; font:600 12px/1 monospace; padding:4px 8px; border-radius:4px; margin-right:8px; vertical-align:2px; }
+  .get { background:#dbeafe; color:#1d4ed8; } .post { background:#dcfce7; color:#15803d; }
+  .endpoint { font:600 16px/1.5 monospace; }
+  nav { background:#fff; border:1px solid var(--border); border-radius:8px; padding:14px 18px; margin-bottom:8px; }
+  nav a { color:var(--accent); text-decoration:none; display:inline-block; margin:3px 14px 3px 0; }
+  .note { background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 14px; font-size:13.5px; margin:12px 0; }
+  .note.warn { background:#fef2f2; border-color:#fca5a5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>对外 API 文档</h1>
+  <div class="sub">本实例的开放接口：用 API Key 免登录获取邮箱列表、分组和邮件内容。适合脚本自动取验证码、Agent 自动化集成。</div>
+
+  <nav>
+    <a href="#auth">鉴权</a>
+    <a href="#groups">获取分组列表</a>
+    <a href="#accounts">获取邮箱列表</a>
+    <a href="#emails">获取邮件列表</a>
+    <a href="#scan-verify">批量扫描验证</a>
+    <a href="#search-mails">跨账号邮件搜索</a>
+    <a href="#errors">错误码</a>
+  </nav>
+
+  <h2 id="auth">鉴权</h2>
+  <p>所有接口需要在请求头或查询参数中携带 API Key（联系管理员获取，二选一）：</p>
+  <pre><code>-H "X-API-Key: 你的Key"        # 推荐，Key 不进 URL 和日志
+?key=你的Key                    # 查询参数方式</code></pre>
+  <div class="note">Key 由管理员在后台「系统设置 → 对外 API」生成。重新生成后旧 Key 立即失效。</div>
+
+  <h2 id="groups"><span class="method get">GET</span><span class="endpoint">/api/external/groups</span></h2>
+  <p>获取全部分组及各自的邮箱数量。自动化场景先在这里按分组名拿 <code>id</code>，再用它过滤邮箱列表。</p>
+  <p>无参数。</p>
+  <pre><code>curl "https://outlook-email.tempmail16.workers.dev/api/external/groups" -H "X-API-Key: 你的Key"</code></pre>
+  <pre><code>{
+  "success": true,
+  "data": {
+    "total": 9,
+    "items": [
+      { "id": 1, "name": "默认分组", "description": "默认邮箱分组", "color": "#2563eb", "account_count": 10 },
+      { "id": 2, "name": "OpenAI",  "description": "已经注册的邮箱",  "color": "#eb247a", "account_count": 3 }
+    ]
+  }
+}</code></pre>
+
+  <h2 id="accounts"><span class="method get">GET</span><span class="endpoint">/api/external/accounts</span></h2>
+  <p>获取邮箱列表。不带任何参数时返回<strong>全部邮箱</strong>；可用分组、状态、关键词过滤。纯数据库查询，不调用微软接口，无限流风险。</p>
+  <table>
+    <tr><th>参数</th><th>必填</th><th>说明</th></tr>
+    <tr><td><code>group_id</code></td><td>否</td><td>只返回该分组下的邮箱，id 从「获取分组列表」拿</td></tr>
+    <tr><td><code>status</code></td><td>否</td><td><code>active</code> / <code>error</code> / <code>disabled</code></td></tr>
+    <tr><td><code>keyword</code></td><td>否</td><td>按邮箱地址模糊搜索</td></tr>
+    <tr><td><code>limit</code></td><td>否</td><td>每页条数，默认 50，最大 200</td></tr>
+    <tr><td><code>offset</code></td><td>否</td><td>分页偏移，配合 <code>has_more</code> 翻页</td></tr>
+  </table>
+  <pre><code>curl "https://outlook-email.tempmail16.workers.dev/api/external/accounts?group_id=1&limit=100" -H "X-API-Key: 你的Key"</code></pre>
+  <pre><code>{
+  "success": true,
+  "data": {
+    "total": 10,
+    "offset": 0,
+    "limit": 100,
+    "has_more": false,
+    "items": [
+      { "email": "user1@outlook.com", "status": "active", "remark": "", "group_id": 1, "group_name": "默认分组", "created_at": "2026-10-10 07:54:11" }
+    ]
+  }
+}</code></pre>
+
+  <h2 id="emails"><span class="method get">GET</span><span class="endpoint">/api/external/emails</span></h2>
+  <p>获取指定邮箱的邮件列表。邮箱地址必须来自「获取邮箱列表」返回的结果。</p>
+  <table>
+    <tr><th>参数</th><th>必填</th><th>说明</th></tr>
+    <tr><td><code>email</code></td><td>是</td><td>要查询的邮箱地址</td></tr>
+    <tr><td><code>folder</code></td><td>否</td><td><code>inbox</code>（默认）/ <code>junkemail</code> / <code>deleteditems</code> / <code>all</code>（收件箱+垃圾箱合并）</td></tr>
+    <tr><td><code>top</code></td><td>否</td><td>返回条数，默认 10，最大 50</td></tr>
+    <tr><td><code>keyword</code></td><td>否</td><td>搜索关键词</td></tr>
+    <tr><td><code>includeBody</code></td><td>否</td><td>传 <code>1</code> 时每封邮件额外返回 <code>body</code> 字段（完整纯文本正文）</td></tr>
+  </table>
+  <div class="note"><code>bodyPreview</code> 是微软 Graph 固定截断到 <strong>255 字符</strong>的预览，无法配置。需要完整正文请加 <code>includeBody=1</code>，建议配合较小的 <code>top</code> 使用。</div>
+  <pre><code>curl "https://outlook-email.tempmail16.workers.dev/api/external/emails?email=user1@outlook.com&folder=all&top=5" -H "X-API-Key: 你的Key"</code></pre>
+  <pre><code>{
+  "success": true,
+  "data": {
+    "email": "user1@outlook.com",
+    "folder": "all",
+    "count": 2,
+    "items": [
+      {
+        "id": "AAQ...",
+        "subject": "Your verification code is 123456",
+        "from": { "name": "Microsoft", "address": "no-reply@microsoft.com" },
+        "receivedDateTime": "2026-06-08T08:00:00Z",
+        "bodyPreview": "Use code 123456 to sign in...",
+        "isRead": false
+      }
+    ]
+  }
+}</code></pre>
+  <h3>典型用法：自动提取验证码（Python）</h3>
+  <pre><code>import re, requests
+
+resp = requests.get(
+    "https://outlook-email.tempmail16.workers.dev/api/external/emails",
+    params={"email": "user1@outlook.com", "folder": "all", "top": 5},
+    headers={"X-API-Key": "你的Key"},
+)
+for mail in resp.json()["data"]["items"]:
+    m = re.search(r"\b(\d{6})\b", mail["subject"] + " " + mail["bodyPreview"])
+    if m:
+        print("验证码:", m.group(1))
+        break</code></pre>
+
+  <h2 id="scan-verify"><span class="method post">POST</span><span class="endpoint">/api/external/scan-verify</span></h2>
+  <p>批量扫描指定分组（或全部账号）的收件箱，检测是否收到某服务的验证邮件，匹配的账号可自动移入目标分组。</p>
+  <table>
+    <tr><th>参数（JSON body）</th><th>必填</th><th>说明</th></tr>
+    <tr><td><code>keyword</code></td><td>是</td><td>服务关键词，如 <code>"openai"</code>、<code>"google"</code></td></tr>
+    <tr><td><code>target_group_id</code></td><td>见说明</td><td>目标分组 ID（<code>dry_run=false</code> 时必填）</td></tr>
+    <tr><td><code>dry_run</code></td><td>否</td><td><code>true</code> = 仅扫描不移动（默认 false）</td></tr>
+    <tr><td><code>source_group_id</code></td><td>否</td><td>只扫描该分组；不填扫描全部</td></tr>
+    <tr><td><code>offset</code> / <code>limit</code></td><td>否</td><td>分页；每批默认 10，最大 15</td></tr>
+    <tr><td><code>patterns</code></td><td>否</td><td>自定义验证规则数组（正则字符串）</td></tr>
+  </table>
+  <pre><code>curl -X POST "https://outlook-email.tempmail16.workers.dev/api/external/scan-verify" \
+  -H "X-API-Key: 你的Key" -H "Content-Type: application/json" \
+  -d '{"keyword":"openai","dry_run":true}'</code></pre>
+  <div class="note warn"><strong>限流保护</strong>：每个账号间强制间隔 2 秒，单次最多 15 个账号。返回 <code>rate_limited &gt; 0</code> 时应暂停后再继续。建议配合分页逐批调用。</div>
+
+  <h2 id="search-mails"><span class="method post">POST</span><span class="endpoint">/api/external/search-mails</span></h2>
+  <p>跨所有账号搜索最近邮件，适合查找哪些账号收过某个发件人或关键词。</p>
+  <table>
+    <tr><th>参数（JSON body）</th><th>必填</th><th>说明</th></tr>
+    <tr><td><code>query</code></td><td>是</td><td>搜索关键词，如发件人邮箱、主题词</td></tr>
+    <tr><td><code>mode</code></td><td>否</td><td><code>any</code>（默认）/ <code>from</code> / <code>subject</code> / <code>body</code></td></tr>
+    <tr><td><code>folders</code></td><td>否</td><td>默认 <code>["inbox","junkemail","deleteditems"]</code></td></tr>
+    <tr><td><code>top_per_folder</code></td><td>否</td><td>每文件夹每页读取数，默认 25，最大 50</td></tr>
+    <tr><td><code>pages_per_folder</code></td><td>否</td><td>向后翻页数，默认 1，最大 5</td></tr>
+    <tr><td><code>source_group_id</code></td><td>否</td><td>只搜索某分组</td></tr>
+    <tr><td><code>offset</code> / <code>limit</code></td><td>否</td><td>账号分页；<code>limit</code> 会按读取量自动下调</td></tr>
+  </table>
+  <pre><code>curl -X POST "https://outlook-email.tempmail16.workers.dev/api/external/search-mails" \
+  -H "X-API-Key: 你的Key" -H "Content-Type: application/json" \
+  -d '{"query":"noreply@mail.cliproxy.net","mode":"from","limit":2}'</code></pre>
+
+  <h2 id="errors">错误码</h2>
+  <table>
+    <tr><th>HTTP</th><th>code</th><th>含义</th></tr>
+    <tr><td>403</td><td><code>API_DISABLED</code></td><td>对外 API 未启用</td></tr>
+    <tr><td>401</td><td><code>UNAUTHORIZED</code></td><td>Key 缺失或不正确</td></tr>
+    <tr><td>400</td><td><code>BAD_REQUEST</code></td><td>参数缺失或不合法</td></tr>
+    <tr><td>404</td><td><code>NOT_FOUND</code></td><td>邮箱不在账号列表里 / 分组不存在</td></tr>
+    <tr><td>400</td><td><code>DISABLED</code></td><td>该账号已停用</td></tr>
+    <tr><td>502</td><td><code>TOKEN_FAILED</code></td><td>账号 Token 失效，需管理员重新授权</td></tr>
+    <tr><td>502</td><td><code>GRAPH_ERROR</code></td><td>调用微软 Graph 失败</td></tr>
+  </table>
+  <div class="note">失败响应统一格式：<code>{"success":false,"error":{"code":"...","message":"..."}}</code></div>
+</div>
+</body>
+</html>

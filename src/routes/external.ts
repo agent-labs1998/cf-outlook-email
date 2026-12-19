@@ -81,6 +81,55 @@ external.get('/emails', async (c) => {
   return ok({ email, folder, count: items.length, items });
 });
 
+// GET /api/external/accounts - list mailboxes known to the system (D1 only, no Graph calls).
+// Lets callers discover email addresses before calling /emails.
+external.get('/accounts', async (c) => {
+  const groupId = c.req.query('group_id');
+  const keyword = (c.req.query('keyword') || '').trim();
+  const status = (c.req.query('status') || '').trim();
+  const limit = Math.min(parseInt(c.req.query('limit') || '50', 10) || 50, 200);
+  const offset = Math.max(parseInt(c.req.query('offset') || '0', 10) || 0, 0);
+
+  let sql = `SELECT a.email, a.status, a.remark, a.group_id, a.created_at, g.name AS group_name
+             FROM accounts a LEFT JOIN groups g ON a.group_id = g.id`;
+  const where: string[] = [];
+  const condParams: unknown[] = [];
+  if (groupId) { where.push('group_id = ?'); condParams.push(parseInt(groupId, 10)); }
+  if (status) { where.push('status = ?'); condParams.push(status); }
+  if (keyword) { where.push('email LIKE ?'); condParams.push(`%${keyword}%`); }
+  if (where.length) sql += ' WHERE ' + where.join(' AND ');
+  sql += ' ORDER BY a.created_at DESC LIMIT ? OFFSET ?';
+
+  const rows = await query<{ email: string; status: string; remark: string; group_id: number; created_at: string; group_name: string | null }>(
+    c.env.DB, sql, [...condParams, limit, offset]
+  );
+
+  let countSql = 'SELECT COUNT(*) AS n FROM accounts';
+  if (where.length) countSql += ' WHERE ' + where.join(' AND ');
+  const countRow = await first<{ n: number }>(c.env.DB, countSql, condParams);
+  const total = countRow?.n ?? 0;
+
+  return ok({
+    total,
+    offset,
+    limit,
+    has_more: offset + rows.length < total,
+    items: rows,
+  });
+});
+
+// GET /api/external/groups - list mailbox groups with account counts (D1 only, no Graph calls).
+// Agents pick a group id here, then filter /accounts with group_id.
+external.get('/groups', async (c) => {
+  const rows = await query<{ id: number; name: string; description: string; color: string; account_count: number }>(
+    c.env.DB,
+    `SELECT g.id, g.name, g.description, g.color,
+            (SELECT COUNT(*) FROM accounts a WHERE a.group_id = g.id) AS account_count
+     FROM groups g ORDER BY g.id`
+  );
+  return ok({ total: rows.length, items: rows });
+});
+
 // Default verification patterns (used when no custom patterns are provided)
 const DEFAULT_VERIFICATION_PATTERNS: { lang: string; re: string }[] = [
   { lang: 'en', re: 'verif(y|ication)\\s*code' },

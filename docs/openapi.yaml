@@ -1,0 +1,395 @@
+openapi: 3.1.0
+info:
+  title: Outlook Email 对外 API
+  description: >
+    本实例的开放接口：用 API Key 免登录获取邮箱分组、邮箱列表和邮件内容，
+    适合脚本自动取验证码与 Agent 自动化集成。
+    交互式文档见实例自带的 `/api-docs` 页面。
+  version: 2.1.0
+servers:
+  - url: https://outlook-email.tempmail16.workers.dev
+security:
+  - ApiKeyHeader: []
+  - ApiKeyQuery: []
+tags:
+  - name: external
+    description: 对外开放接口（API Key 鉴权）
+
+paths:
+  /api/external/groups:
+    get:
+      tags: [external]
+      summary: 获取分组列表
+      description: 返回全部分组及各自邮箱数量。自动化场景先按分组名取 id，再用它过滤邮箱列表。
+      operationId: listGroups
+      security:
+        - ApiKeyHeader: []
+        - ApiKeyQuery: []
+      responses:
+        '200':
+          description: 分组列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupListResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ApiDisabled' }
+
+  /api/external/accounts:
+    get:
+      tags: [external]
+      summary: 获取邮箱列表
+      description: >
+        返回系统内邮箱。不带参数时返回全部邮箱（分页，默认每页 50，最大 200）。
+        纯数据库查询，不调用微软 Graph，无限流风险。
+      operationId: listAccounts
+      security:
+        - ApiKeyHeader: []
+        - ApiKeyQuery: []
+      parameters:
+        - name: group_id
+          in: query
+          schema: { type: integer }
+          description: 只返回该分组下的邮箱（id 从 /groups 获取）
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, error, disabled] }
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 按邮箱地址模糊搜索
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, maximum: 200 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        '200':
+          description: 邮箱列表（分页）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountListResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ApiDisabled' }
+
+  /api/external/emails:
+    get:
+      tags: [external]
+      summary: 获取指定邮箱的邮件列表
+      description: >
+        email 必须是 /accounts 返回的地址。folder=all 合并收件箱与垃圾箱。
+        bodyPreview 固定截断 255 字符；includeBody=1 额外返回完整纯文本正文。
+      operationId: listEmails
+      security:
+        - ApiKeyHeader: []
+        - ApiKeyQuery: []
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema: { type: string, format: email }
+        - name: folder
+          in: query
+          schema: { type: string, enum: [inbox, junkemail, deleteditems, all], default: inbox }
+        - name: top
+          in: query
+          schema: { type: integer, default: 10, maximum: 50 }
+        - name: keyword
+          in: query
+          schema: { type: string }
+        - name: includeBody
+          in: query
+          schema: { type: string, enum: ['0', '1'] }
+          description: 传 1 时每个 item 额外带 body 字段（完整纯文本正文）
+      responses:
+        '200':
+          description: 邮件列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailListResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ApiDisabled' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+
+  /api/external/scan-verify:
+    post:
+      tags: [external]
+      summary: 批量扫描服务注册验证邮件
+      description: >
+        扫描指定分组（或全部账号）收件箱，检测某服务的验证邮件；匹配账号可自动移入目标分组。
+        限流保护：账号间间隔 2 秒，单批最多 15 个账号；rate_limited>0 时应暂停后重试。
+      operationId: scanVerify
+      security:
+        - ApiKeyHeader: []
+        - ApiKeyQuery: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keyword]
+              properties:
+                keyword: { type: string, description: 服务关键词，如 openai }
+                target_group_id: { type: integer, description: 目标分组 ID，dry_run=false 时必填 }
+                dry_run: { type: boolean, default: false }
+                source_group_id: { type: integer }
+                offset: { type: integer, default: 0 }
+                limit: { type: integer, default: 10, maximum: 15 }
+                patterns:
+                  type: array
+                  items: { type: string }
+                  description: 自定义验证规则（正则字符串），不传用内置规则
+      responses:
+        '200':
+          description: 扫描结果（含分页与限流计数）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanVerifyResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/external/search-mails:
+    post:
+      tags: [external]
+      summary: 跨账号邮件搜索
+      description: 只读搜索全部（或某分组）账号的最近邮件。limit 会按 folders×pages_per_folder 自动下调以避免超出子请求预算。
+      operationId: searchMails
+      security:
+        - ApiKeyHeader: []
+        - ApiKeyQuery: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, description: 搜索关键词（发件人/主题/正文） }
+                mode: { type: string, enum: [any, from, subject, body], default: any }
+                folders:
+                  type: array
+                  items: { type: string, enum: [inbox, junkemail, deleteditems] }
+                  default: [inbox, junkemail, deleteditems]
+                top_per_folder: { type: integer, default: 25, maximum: 50 }
+                pages_per_folder: { type: integer, default: 1, maximum: 5 }
+                source_group_id: { type: integer }
+                offset: { type: integer, default: 0 }
+                limit: { type: integer, default: 5 }
+      responses:
+        '200':
+          description: 搜索结果（按账号分页）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchMailsResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    ApiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    ApiKeyQuery:
+      type: apiKey
+      in: query
+      name: key
+
+  responses:
+    Unauthorized:
+      description: API Key 无效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ApiDisabled:
+      description: 对外 API 未启用
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    BadRequest:
+      description: 参数缺失或不合法
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: 邮箱不在账号列表 / 分组不存在
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    UpstreamError:
+      description: Token 失效或微软 Graph 调用失败
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, const: false }
+        error:
+          type: object
+          properties:
+            code: { type: string, description: API_DISABLED/UNAUTHORIZED/BAD_REQUEST/NOT_FOUND/DISABLED/TOKEN_FAILED/GRAPH_ERROR }
+            message: { type: string }
+
+    Group:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        color: { type: string }
+        account_count: { type: integer }
+
+    GroupListResponse:
+      type: object
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          properties:
+            total: { type: integer }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Group' }
+
+    Account:
+      type: object
+      properties:
+        email: { type: string, format: email }
+        status: { type: string, enum: [active, error, disabled] }
+        remark: { type: string }
+        group_id: { type: integer }
+        group_name: { type: string }
+        created_at: { type: string }
+
+    AccountListResponse:
+      type: object
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          properties:
+            total: { type: integer }
+            offset: { type: integer }
+            limit: { type: integer }
+            has_more: { type: boolean }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Account' }
+
+    EmailItem:
+      type: object
+      properties:
+        id: { type: string }
+        subject: { type: string }
+        from:
+          type: object
+          properties:
+            name: { type: string }
+            address: { type: string, format: email }
+        receivedDateTime: { type: string, format: date-time }
+        bodyPreview: { type: string, description: 最长 255 字符的预览 }
+        body: { type: string, description: 仅 includeBody=1 时返回，完整纯文本正文 }
+        isRead: { type: boolean }
+
+    EmailListResponse:
+      type: object
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          properties:
+            email: { type: string }
+            folder: { type: string }
+            count: { type: integer }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/EmailItem' }
+
+    ScanVerifyResponse:
+      type: object
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          properties:
+            keyword: { type: string }
+            dry_run: { type: boolean }
+            total: { type: integer, description: 本次扫描范围内账号总数 }
+            offset: { type: integer }
+            limit: { type: integer }
+            has_more: { type: boolean }
+            next_offset: { type: integer }
+            scanned: { type: integer }
+            matched: { type: integer }
+            moved: { type: integer }
+            failed: { type: integer }
+            rate_limited: { type: integer, description: 被 429 限流跳过的账号数，>0 时应暂停 }
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  email: { type: string }
+                  matched: { type: boolean }
+                  subject: { type: string }
+                  receivedAt: { type: string }
+                  moved: { type: boolean }
+                  error: { type: string }
+
+    SearchMailsResponse:
+      type: object
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          properties:
+            query: { type: string }
+            mode: { type: string }
+            folders: { type: array, items: { type: string } }
+            total: { type: integer, description: 本次扫描范围内账号总数 }
+            offset: { type: integer }
+            limit: { type: integer }
+            scanned: { type: integer }
+            matched_accounts: { type: integer }
+            failed: { type: integer }
+            rate_limited: { type: integer }
+            has_more: { type: boolean }
+            next_offset: { type: integer }
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  email: { type: string }
+                  matched: { type: boolean }
+                  matches:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        folder: { type: string }
+                        id: { type: string }
+                        subject: { type: string }
+                        from:
+                          type: object
+                          properties:
+                            name: { type: string }
+                            address: { type: string }
+                        receivedDateTime: { type: string }
+                        bodyPreview: { type: string }
+                        isRead: { type: boolean }
+                        hasAttachments: { type: boolean }
+                  error: { type: string }

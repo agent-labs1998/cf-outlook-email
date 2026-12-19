@@ -14,6 +14,75 @@
 
 ## 2. 接口
 
+### 获取分组列表
+
+自动化/Agent 场景先用分组定位一批邮箱：取分组 id，再传给「获取邮箱列表」的 `group_id` 过滤。
+
+```
+GET /api/external/groups
+```
+
+**鉴权**：同上。无参数，返回所有分组及各自邮箱数。
+
+```bash
+curl "https://你的域名/api/external/groups" -H "X-API-Key: 你的Key"
+```
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "total": 2,
+    "items": [
+      { "id": 1, "name": "默认分组", "description": "默认邮箱分组", "color": "#2563eb", "account_count": 10 },
+      { "id": 2, "name": "OpenAI", "description": "", "color": "#10b981", "account_count": 3 }
+    ]
+  }
+}
+```
+### 获取邮箱列表
+
+先列出后台已导入的邮箱，再用返回的地址去调用「获取邮件列表」，不用每次手动提供邮箱。
+
+```
+GET /api/external/accounts
+```
+
+**鉴权**：同上（`X-API-Key` 或 `?key=`）。纯数据库查询，不调用微软 Graph，无限流风险。
+
+**参数**（全部可选）：
+
+| 参数 | 说明 |
+|------|------|
+| `group_id` | 只返回该分组下的邮箱（分组 id 从「获取分组列表」拿） |
+| `status` | `active` / `error` / `disabled` |
+| `keyword` | 按邮箱地址模糊搜索 |
+| `limit` | 每页条数，默认 50，最大 200 |
+| `offset` | 分页偏移 |
+
+```bash
+curl "https://你的域名/api/external/accounts?limit=100" -H "X-API-Key: 你的Key"
+```
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "total": 52,
+    "offset": 0,
+    "limit": 100,
+    "has_more": false,
+    "items": [
+      { "email": "abc@outlook.com", "status": "active", "remark": "", "group_id": 1, "group_name": "默认分组", "created_at": "2026-06-20 12:00:00" }
+    ]
+  }
+}
+```
+
 ### 获取邮件列表
 
 ```

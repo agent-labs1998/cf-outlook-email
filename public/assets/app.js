@@ -1656,7 +1656,7 @@ async function renderSettings(el) {
     <div class="card">
       <h3 style="margin-bottom:8px">${t('对外 API')}</h3>
       <div style="font-size:12.5px;color:var(--text-dim);line-height:1.7;margin-bottom:16px">
-        ${t('用 API Key 免登录拉取邮件（适合脚本自动取验证码）。详见 {link}。', { link: `<a href="https://github.com/roseforyou/cf-outlook-email/blob/main/docs/API.md" target="_blank">${t('API 文档')}</a>` })}
+        ${t('用 API Key 免登录拉取邮件（适合脚本自动取验证码）。详见 {link}。', { link: `<a href="/api-docs" target="_blank">${t('API 文档')}</a>` })}
       </div>
       <div class="form-group">
         <label class="form-label">API Key</label>
