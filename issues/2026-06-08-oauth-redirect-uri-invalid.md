@@ -81,6 +81,14 @@ redirect_uri = https://<worker-host>/api/oauth/callback
   - 「自己注册 Azure 应用」：重定向 URI 改为 Worker 回调地址 `…/api/oauth/callback`（平台 Web），强调账户类型必须含个人账户。
   - 故障排查新增条目：`invalid_request … redirect_uri is not valid` 的原因与解决步骤。
 
+## 当前维护说明（2026-07）
+
+这是一篇历史复盘，保留当时的排障过程。当前实际部署和使用方式请以 [`../docs/GUIDE.md`](../docs/GUIDE.md) 的 OAuth 章节为准。
+
+特别注意：当前代码使用公共客户端授权流程，不传 Client Secret；如果自己注册 Azure 应用，优先按 `GUIDE.md` 中的“移动和桌面应用程序 + 允许公共客户端流 + Mail.ReadWrite/offline_access”说明操作。
+
+---
+
 ## 备注 / 未做
 
 - 未改变默认仍使用 Thunderbird Client ID（批量导入场景仍然适用，改默认会影响现有用户）。

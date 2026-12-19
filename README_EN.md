@@ -17,7 +17,7 @@
 
 ⚠️ This button **cannot one-click deploy** this project: it relies on a D1 database and Secrets, which require manually creating the DB, running migrations, and setting secrets — the button fails at framework detection. Please follow the 📖 [Deployment Guide](./docs/GUIDE.md) instead (~5 min).
 
-🌐 [中文](./README.md) · 📖 [Deployment Guide](./docs/GUIDE.md) · 🔌 [API Docs](./docs/API.md)
+🌐 [中文](./README.md) · 🧭 [Documentation Index](./docs/INDEX.md) · 📖 [Deployment Guide](./docs/GUIDE.md) · 🔌 [API Docs](./docs/API.md)
 
 </div>
 
@@ -26,6 +26,19 @@
 | 🌙 Dark | ☀️ Light |
 |:---:|:---:|
 | ![Dark mode](./docs/preview.png) | ![Light mode](./docs/preview-light.png) |
+
+## 📚 Documentation
+
+Project docs are now organized by purpose. Start here before deploying, operating, or changing the project: **[Documentation Index](./docs/INDEX.md)**.
+
+| Task | Document |
+|---|---|
+| Deploy from scratch | [docs/GUIDE.md](./docs/GUIDE.md) |
+| Operate this instance | [docs/OPERATIONS.md](./docs/OPERATIONS.md) |
+| Use external APIs | [docs/API.md](./docs/API.md) |
+| Review changes | [docs/CHANGELOG.md](./docs/CHANGELOG.md) |
+| Run batch scanner | [tools/scan/README.md](./tools/scan/README.md) |
+| Read historical incident notes | [issues/](./issues/) |
 
 ## ✨ Features
 
@@ -112,10 +125,11 @@ Works with all Outlook / Hotmail / Live accounts. Bulk import supported (format:
 - [x] 📎 Attachment download
 - [x] 🏷️ Tag system (multiple tags per account, cross-group filtering)
 - [x] ⏰ Scheduled token refresh (Cron Trigger, configurable interval/batch, keeps accounts alive)
+- [x] 🤖 Telegram push for new emails (Cron polling, configurable in Settings)
 
 **Planned (PRs welcome)**
 
-- [ ] 🤖 Telegram push for new emails
+- [ ] 🔔 More notification channels (WeCom / DingTalk / etc.)
 
 > ⚠️ Due to Cloudflare Workers platform limits, the following are not feasible: IMAP (Gmail / QQ / 163 and other non-Microsoft mailboxes), SMTP forwarding, HTTP/SOCKS5 proxy.
 

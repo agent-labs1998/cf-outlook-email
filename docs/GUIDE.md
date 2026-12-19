@@ -2,6 +2,8 @@
 
 本教程面向零基础用户，一步步教你把 Outlook 邮件管理工具部署到 Cloudflare。
 
+> 文档入口见：[`INDEX.md`](./INDEX.md)。当前实例运维见：[`OPERATIONS.md`](./OPERATIONS.md)。对外 API 见：[`API.md`](./API.md)。
+
 ## 目录
 
 - [前置准备](#前置准备)
@@ -240,28 +242,28 @@ Client ID 是在 Microsoft Azure 注册应用时生成的唯一标识。它不�
 
 ### 定时刷新 Token（可选，保活长期不用的号）
 
-系统设置 → 「定时刷新 Token」→ 启用 + 设间隔/每批数量。Cloudflare 每 5 分钟唤醒一次，
-是否真正执行由「间隔」控制（worker 内按上次执行时间判断，默认 24 小时，远低于唤醒频率时大多数唤醒会直接跳过）。也可点「立即刷新一批」手动跑。
+系统设置 → 「定时刷新 Token」→ 启用 + 设间隔/每批数量。Cloudflare 按 `wrangler.toml` 里的 Cron 频率唤醒 Worker（当前建议基准为每 15 分钟一次），
+是否真正刷新 token 由「间隔」控制（worker 内按上次执行时间判断，默认 24 小时；未到间隔时会直接跳过）。也可点「立即刷新一批」手动跑。
 
 > **部署相关**：定时任务依赖 `wrangler.toml` 里的 `[triggers] crons`（已在 `wrangler.toml.example` 写好）。
 > 从旧版本升级的话，确认你的 `wrangler.toml` 有这段并**重新 `wrangler deploy`** 才会注册定时触发器。
 
 ⚠️ **频率别设太高（真实风险）**：
 
+- **Cloudflare 免费额度**：Cron 越频繁，请求次数、D1 读写、外部子请求都会增加。每 15 分钟触发一次约等于 96 次/天；每 5 分钟约 288 次/天。单看 Workers 请求量通常不高，但如果 Telegram 推送开启，每轮会额外访问 Microsoft Graph 和 Telegram API，账号多时会明显放大。
 - **微软风控（最关键）**：refresh_token 每次刷新会被微软轮换，高频自动刷新可能触发 Graph 限流（429），
-  对「领来的」账号还可能被判定异常活动而**锁号**。Token 只要每隔几天被用到就不过期，**建议间隔 ≥ 12 小时，默认 24 小时足够**。
+  对「领来的」账号还可能被判定异常活动而**锁号**。Token 只要每隔几天被用到就不过期，**建议 token 刷新间隔 ≥ 12 小时，默认 24 小时足够**。
 - **子请求上限**：免费层单次最多 50 个子请求，每账号刷新占 1 个，故「每批」上限 40，超出的下一轮再刷。
-- **账号多时**按「最久未刷新」优先，分多轮轮换，不会一次刷完。
-- 免费层每账号最多 5 个 Cron 触发器，本功能只用 1 个。
+- **账号多时**按「最久未刷新」优先，分多轮轮换，不会一次刷完。建议先按 20/批运行，账号量超过 100 再评估是否调大。
+- **推荐基准**：Cron 基准频率用 15 分钟更稳妥；Telegram 如果追求验证码实时性，可在系统设置把推送间隔设为 15~30 分钟；如果只是低频提醒，可设为 60 分钟以上。
 
 ---
 
 ## Telegram 推送新邮件（可选）
 
-新邮件到达时推送到 Telegram，适合实时收验证码。通过 Cron **轮询**实现（非微软实时推送）。
-Cloudflare 每 5 分钟唤醒一次，推送延迟取决于邮件到达时刻与下一次唤醒的间隔，
-**平均约 2~3 分钟、最长约 5 分钟**；设置页的「间隔（分钟）」默认 1（每次唤醒都推，即最快），
-设得比 5 大则在此基础上进一步拉长。
+新邮件到达时推送到 Telegram，适合接收验证码提醒。通过 Cron **轮询**实现（非微软实时推送）。
+当前推荐的 Cron 基准频率是 **每 15 分钟一次**，推送延迟取决于邮件到达时刻与下一次唤醒的间隔，
+通常为数分钟到十几分钟。系统设置里的「间隔（分钟）」是应用层节流：设为 15 表示最快每次 Cron 都推；设得更大则进一步降低检查频率。
 
 ### 1. 创建机器人，拿 Bot Token
 
@@ -293,7 +295,8 @@ Cloudflare 每 5 分钟唤醒一次，推送延迟取决于邮件到达时刻与
 ⚠️ **行为与限制**：
 
 - 受子请求上限，每轮最多扫描 **8 个账号**、每账号最多推 **3 条**；账号多时按「最久未扫」优先轮换。
-- 与定时刷新共用每 5 分钟的 Cron 唤醒；未启用时唤醒后直接跳过，不产生任何外部请求。
+- 与定时刷新共用同一个 Cron 唤醒；未启用时唤醒后直接跳过，不产生任何外部请求。
+- 当前推荐基准是每 15 分钟唤醒一次：50~100 个账号通常比每 5 分钟更稳妥；如果账号量很少且确实需要更快验证码提醒，再评估是否缩短 Cron。
 - Bot Token 等同密码，保存后页面再显示时已脱敏；填入时若仍是脱敏值（含 `*`）则不会覆盖原值。
 
 ---
@@ -309,7 +312,7 @@ Cloudflare 每 5 分钟唤醒一次，推送延迟取决于邮件到达时刻与
 **1. 浏览器打开（替换 YOUR_CLIENT_ID）：**
 
 ```
-https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=YOUR_CLIENT_ID&response_type=code&redirect_uri=https://localhost&scope=Mail.Read%20offline_access&response_mode=query
+https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=YOUR_CLIENT_ID&response_type=code&redirect_uri=https://localhost&scope=Mail.ReadWrite%20offline_access&response_mode=query
 ```
 
 **2. 登录并授权后，浏览器跳转到 `https://localhost?code=xxx...`（页面报错正常）**
@@ -322,7 +325,7 @@ curl -X POST https://login.microsoftonline.com/common/oauth2/v2.0/token \
   -d "grant_type=authorization_code" \
   -d "code=复制的code" \
   -d "redirect_uri=https://localhost" \
-  -d "scope=Mail.Read offline_access"
+  -d "scope=Mail.ReadWrite offline_access"
 ```
 
 返回的 `refresh_token` 就是你需要的值。
@@ -368,20 +371,33 @@ curl -X POST https://login.microsoftonline.com/common/oauth2/v2.0/token \
 | `/api/auth/me` | GET | 登录状态 |
 | `/api/groups` | GET/POST | 分组列表/新增 |
 | `/api/groups/:id` | PUT/DELETE | 修改/删除分组 |
-| `/api/accounts` | GET/POST | 账号列表/添加 |
+| `/api/tags` | GET/POST | 标签列表/新增 |
+| `/api/tags/:id` | PUT/DELETE | 修改/删除标签 |
+| `/api/accounts` | GET/POST | 账号列表/添加/批量导入 |
 | `/api/accounts/export` | GET | 导出账号 |
-| `/api/accounts/batch` | POST | 批量操作 |
+| `/api/accounts/batch` | POST | 批量删除/移动/启用/停用 |
 | `/api/accounts/:id` | GET/PUT/DELETE | 账号详情/修改/删除 |
-| `/api/accounts/:id/test` | POST | 测试连接 |
+| `/api/accounts/:id/test` | POST | 测试 Graph 连接 |
 | `/api/accounts/:id/emails` | GET | 邮件列表 |
-| `/api/accounts/:id/emails/:msgId` | GET | 邮件详情 |
+| `/api/accounts/:id/emails/:msgId` | GET/DELETE | 邮件详情/删除单封邮件 |
+| `/api/accounts/:id/emails/batch-delete` | POST | 批量删除邮件 |
+| `/api/accounts/:id/emails/:msgId/attachments` | GET | 附件列表 |
+| `/api/accounts/:id/emails/:msgId/attachments/:attId` | GET | 下载附件 |
 | `/api/settings` | GET/PUT | 系统设置 |
-| `/api/temp-emails` | GET/POST | 临时邮箱 |
+| `/api/settings/external-key` | POST/DELETE | 生成/停用对外 API Key |
+| `/api/settings/refresh-now` | POST | 立即刷新一批 Token |
+| `/api/settings/push-now` | POST | 立即执行一轮 Telegram 推送 |
+| `/api/settings/telegram-test` | POST | 发送 Telegram 测试消息 |
+| `/api/temp-emails` | GET/POST | 临时邮箱列表/生成 |
 | `/api/temp-emails/:id` | DELETE | 删除临时邮箱 |
 | `/api/temp-emails/:id/messages` | GET | 临时邮件列表 |
 | `/api/temp-emails/:id/messages/:msgId` | GET | 临时邮件详情 |
 | `/api/oauth/authorize` | GET | 获取授权 URL |
+| `/api/oauth/exchange` | POST | 手动授权 code 换 refresh token |
 | `/api/oauth/callback` | GET | OAuth 回调 |
+| `/api/external/emails` | GET | 对外 API：免登录获取邮件列表 |
+| `/api/external/scan-verify` | POST | 对外 API：批量扫描验证邮件 |
+| `/api/external/search-mails` | POST | 对外 API：跨账号搜索邮件 |
 
 ---
 
@@ -398,12 +414,13 @@ curl -X POST https://login.microsoftonline.com/common/oauth2/v2.0/token \
 
 ---
 
-## 暂不支持的功能
+## 暂不支持 / 暂未完善的功能
 
 - **IMAP 邮件读取** — Workers 不支持 TCP 长连接，已由 Graph API 替代
 - **refresh_token 加密** — 当前明文存储在 D1（TODO）
-- **邮件附件下载** — 仅显示附件标识
 - **邮件缓存** — 每次实时获取，不缓存到数据库
+
+> 附件下载当前已支持：邮件详情里可查看附件列表，并通过后端接口下载文件附件。
 
 ---
 

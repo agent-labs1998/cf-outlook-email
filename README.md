@@ -17,7 +17,7 @@
 
 ⚠️ 此按钮**无法一键部署**：项目依赖 D1 数据库与 Secret，需手动建库、跑迁移、设密钥，按钮会因框架检测失败而报错。请按 📖 [详细部署教程](./docs/GUIDE.md) 操作（约 5 分钟）。
 
-🌐 [English](./README_EN.md) · 📖 [详细部署教程](./docs/GUIDE.md) · 🔌 [对外 API 文档](./docs/API.md)
+🌐 [English](./README_EN.md) · 🧭 [文档索引](./docs/INDEX.md) · 📖 [详细部署教程](./docs/GUIDE.md) · 🔌 [对外 API 文档](./docs/API.md)
 
 </div>
 
@@ -26,6 +26,19 @@
 | 🌙 深色模式 | ☀️ 浅色模式 |
 |:---:|:---:|
 | ![深色模式](./docs/preview.png) | ![浅色模式](./docs/preview-light.png) |
+
+## 📚 文档入口
+
+项目文档已按用途分类，后续开发、部署、运维请先看：**[文档索引](./docs/INDEX.md)**。
+
+| 场景 | 文档 |
+|---|---|
+| 从零部署 | [docs/GUIDE.md](./docs/GUIDE.md) |
+| 维护当前实例 | [docs/OPERATIONS.md](./docs/OPERATIONS.md) |
+| 调用外部 API | [docs/API.md](./docs/API.md) |
+| 查看功能变更 | [docs/CHANGELOG.md](./docs/CHANGELOG.md) |
+| 批量扫描账号 | [tools/scan/README.md](./tools/scan/README.md) |
+| 历史故障复盘 | [issues/](./issues/) |
 
 ## ✨ 特性
 
